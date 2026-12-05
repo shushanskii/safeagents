@@ -31,7 +31,7 @@ from atif_scan import Severity
 
 from .constants import DEFAULT_ALLOWED_HOSTS
 from .journal import Journal
-from .judge import Judge, JudgeError, task_text
+from .judge import Judge, JudgeError, SystemOneJudge, task_text
 from .monitor import Monitor
 from .policy import Policy
 from .scan import Scanner, Signal, history, recent
@@ -54,7 +54,7 @@ class Config:
     # None turns atif-scan off.
     scanner: Scanner | None = field(default_factory=Scanner)
     block_severity: Severity = Severity.HIGH
-    judge: Judge | None = None
+    judge: Judge | SystemOneJudge | None = None
     # Block suspicious calls when the judge can't be reached or gives no verdict.
     judge_fail_closed: bool = False
     # Shows reviewed calls in the terminal; without one, flagged calls are logged.

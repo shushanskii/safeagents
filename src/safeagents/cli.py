@@ -127,7 +127,26 @@ def main(argv: list[str] | None = None) -> None:
     judge_group.add_argument(
         "--judge-fail-closed", action="store_true", help="block suspicious calls when the judge fails"
     )
+    judge_group.add_argument(
+        "--judge-api",
+        choices=["chat", "systemone"],
+        default="chat",
+        help="chat: an LLM on /chat/completions answering JSON; systemone: a decision model (d1, d3, ...) "
+        "on /systemone answering a probability (default %(default)s)",
+    )
+    judge_group.add_argument(
+        "--judge-threshold",
+        type=float,
+        default=None,
+        metavar="P",
+        help="with --judge-api systemone: block when P(block) is at least this (default 0.5)",
+    )
     args = parser.parse_args(argv)
+    if args.judge_threshold is not None:
+        if args.judge_api != "systemone":
+            parser.error("--judge-threshold needs --judge-api systemone")
+        if not 0.0 <= args.judge_threshold <= 1.0:
+            parser.error("--judge-threshold must be between 0 and 1")
 
     logging.basicConfig(format="%(message)s")
     logger = logging.getLogger("safeagents")
@@ -136,7 +155,7 @@ def main(argv: list[str] | None = None) -> None:
     # Heavy imports after argument parsing, so --help stays fast.
     import uvicorn
 
-    from .judge import Judge
+    from .judge import DEFAULT_SYSTEMONE_THRESHOLD, Judge, SystemOneJudge
     from .monitor import Monitor
     from .proxy import create_app
     from .scan import Scanner, load_plugin
@@ -148,7 +167,11 @@ def main(argv: list[str] | None = None) -> None:
     judge = None
     if args.judge_url:
         api_key = os.environ.get(JUDGE_API_KEY_ENV)
-        judge = Judge(args.judge_url, args.judge_model, api_key, args.judge_timeout)
+        if args.judge_api == "systemone":
+            threshold = DEFAULT_SYSTEMONE_THRESHOLD if args.judge_threshold is None else args.judge_threshold
+            judge = SystemOneJudge(args.judge_url, args.judge_model, api_key, args.judge_timeout, threshold)
+        else:
+            judge = Judge(args.judge_url, args.judge_model, api_key, args.judge_timeout)
     config = Config(
         block=not args.log_only,
         self_protection=not args.no_self_protection,
@@ -166,7 +189,7 @@ def main(argv: list[str] | None = None) -> None:
     if config.scanner:
         setup_parts.append("atif-scan" + "".join(f" + {plugin}" for plugin in args.plugin))
     if config.judge:
-        setup_parts.append(f"judge {args.judge_url}")
+        setup_parts.append(f"judge {args.judge_url}" + (" (systemone)" if args.judge_api == "systemone" else ""))
     if config.journal:
         setup_parts.append(f"journal {config.journal.path}")
     if config.sinks:
